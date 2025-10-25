@@ -1,0 +1,13 @@
+### Get all services
+GET http://127.0.0.1:8000/api/services/
+Content-Type: application/json
+
+### Search nearest service
+POST http://127.0.0.1:8000/api/services/search/
+Content-Type: application/json
+
+{
+  "latitude": 18.5204,
+  "longitude": 73.8567,
+  "service_type": "hospital"
+}

@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ResQMate - Emergency Services Locator</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 20px;
+        background: #f0f4f8;
+        color: #333;
+      }
+      h1 {
+        color: #0056b3;
+        margin-bottom: 20px;
+      }
+      label {
+        font-weight: bold;
+      }
+      select,
+      input[type="text"] {
+        padding: 10px;
+        margin-bottom: 15px;
+        font-size: 16px;
+        border: 1px solid #ccc;
+        border-radius: 5px;
+        width: 100%;
+        max-width: 400px;
+        box-sizing: border-box;
+      }
+      input[type="checkbox"] {
+        margin-right: 8px;
+      }
+      .service {
+        background: #fff;
+        border-radius: 8px;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        padding: 15px 20px;
+        margin-bottom: 15px;
+        transition: box-shadow 0.3s ease;
+      }
+      .service:hover {
+        box-shadow: 0 6px 10px rgba(0, 0, 0, 0.15);
+      }
+      .service h3 {
+        margin: 0 0 8px 0;
+        color: #007bff;
+        font-size: 1.2em;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .service p {
+        margin: 4px 0;
+      }
+      /* Feedback rating summary */
+      .feedback-summary {
+        font-size: 0.9em;
+        margin-top: 5px;
+        color: #555;
+      }
+      /* Feedback form */
+      .feedback-form {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid #ddd;
+      }
+      .feedback-form input[type="text"],
+      .feedback-form select,
+      .feedback-form textarea {
+        width: 100%;
+        max-width: 400px;
+        padding: 8px;
+        margin: 6px 0 10px 0;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        font-size: 14px;
+        box-sizing: border-box;
+      }
+      .feedback-form textarea {
+        resize: vertical;
+        min-height: 60px;
+      }
+      .feedback-form button {
+        background-color: #007bff;
+        border: none;
+        color: white;
+        padding: 8px 15px;
+        font-size: 14px;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .feedback-form button:hover {
+        background-color: #0056b3;
+      }
+      /* Button to toggle feedback form */
+      .feedback-toggle-button {
+        margin-top: 10px;
+        background: transparent;
+        border: none;
+        color: #007bff;
+        cursor: pointer;
+        font-size: 0.9em;
+        padding: 0;
+      }
+      footer {
+        margin-top: 40px;
+        padding: 15px;
+        text-align: center;
+        font-size: 14px;
+        color: #888;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>ResQMate - Emergency Services Locator</h1>
+
+    <label for="filter">Filter by Service Type:</label><br />
+    <select id="filter">
+      <option value="all">All</option>
+      <option value="hospital">🏥 Hospital</option>
+      <option value="police">👮‍♂️ Police Station</option>
+      <option value="puncture">🔧 Puncture Shop</option>
+      <option value="petrol">⛽ Petrol Pump</option>
+      <option value="fire">🔥 Fire Station</option>
+      <option value="ambulance">🚑 Ambulance</option>
+    </select>
+
+    <label for="search">Search by Name or Address:</label><br />
+    <input type="text" id="search" placeholder="Type here..." />
+
+    <label>
+      <input type="checkbox" id="nearbyToggle" />
+      Show Nearby Services Only (within 5 km)
+    </label>
+    <label for="manual-location">Enter Your Location:</label><br />
+    <input type="text" id="manual-location" placeholder="e.g. Camp Pune" />
+    <button onclick="filterByManualLocation()">Search Nearby</button>
+
+    <div id="services-container"></div>
+
+    <footer>© 2025 ResQMate | Developed by Mohammed Azim Ajaz Shaikh</footer>
+
+    <script>
+      const nearbyToggle = document.getElementById("nearbyToggle");
+      const searchInput = document.getElementById("search");
+      const filterSelect = document.getElementById("filter");
+      const servicesContainer = document.getElementById("services-container");
+      const apiUrl = "http://127.0.0.1:8000/api/services/";
+
+      let userLocation = null;
+      let allServices = [];
+
+      // Utility: Capitalize first letter
+      function capitalize(str) {
+        return str.charAt(0).toUpperCase() + str.slice(1);
+      }
+
+      // Calculate distance in KM between two lat-long points (Haversine formula)
+      function getDistance(lat1, lon1, lat2, lon2) {
+        const R = 6371; // Radius of Earth in km
+        const dLat = ((lat2 - lat1) * Math.PI) / 180;
+        const dLon = ((lon2 - lon1) * Math.PI) / 180;
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos((lat1 * Math.PI) / 180) *
+            Math.cos((lat2 * Math.PI) / 180) *
+            Math.sin(dLon / 2) *
+            Math.sin(dLon / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return R * c;
+      }
+
+      // Filter services by type
+      function filterServices(services, type) {
+        if (type === "all") return services;
+        return services.filter((service) => service.service_type === type);
+      }
+
+      // Calculate average rating from feedbacks array
+      function getAverageRating(feedbacks) {
+        if (!feedbacks || feedbacks.length === 0) return null;
+        const sum = feedbacks.reduce((acc, fb) => acc + fb.rating, 0);
+        return (sum / feedbacks.length).toFixed(1);
+      }
+
+      // Render the list of services
+      function renderServices(services) {
+        if (services.length === 0) {
+          servicesContainer.innerHTML = "<p>No services found.</p>";
+          return;
+        }
+
+        const html = services
+          .map((service) => {
+            let distanceText = "";
+            if (userLocation) {
+              const dist = getDistance(
+                userLocation.latitude,
+                userLocation.longitude,
+                service.latitude,
+                service.longitude
+              );
+              distanceText = ` - ${dist.toFixed(1)} km away`;
+            }
+
+            // Emoji based on service type
+            const emojis = {
+              hospital: "🏥",
+              police: "👮‍♂️",
+              puncture: "🔧",
+              petrol: "⛽",
+              fire: "🔥",
+              ambulance: "🚑",
+            };
+            const emoji = emojis[service.service_type] || "";
+
+            // Rating summary
+            const avgRating = getAverageRating(service.feedbacks);
+            const feedbackCount = service.feedbacks
+              ? service.feedbacks.length
+              : 0;
+            const ratingHtml = avgRating
+              ? `<div class="feedback-summary">⭐ Average Rating: ${avgRating} (${feedbackCount} feedback${
+                  feedbackCount !== 1 ? "s" : ""
+                })</div>`
+              : `<div class="feedback-summary">No feedback yet</div>`;
+
+            return `
+              <div class="service">
+                <h3>${emoji} ${service.name} (${capitalize(
+              service.service_type
+            )})${distanceText}</h3>
+                <p><strong>Address:</strong> ${service.address}</p>
+                <p><strong>Phone:</strong> ${service.phone_number || "N/A"}</p>
+                <p><strong>Location:</strong> ${service.latitude}, ${
+              service.longitude
+            }</p>
+                ${ratingHtml}
+                <button class="feedback-toggle-button" onclick="toggleFeedbackForm(${
+                  service.id
+                })">Add Feedback</button>
+                <div class="feedback-form" id="feedback-form-${
+                  service.id
+                }" style="display:none;">
+                  <input type="text" id="username-${
+                    service.id
+                  }" placeholder="Your name" />
+                  <select id="rating-${service.id}">
+                    <option value="1">1 star</option>
+                    <option value="2">2 stars</option>
+                    <option value="3">3 stars</option>
+                    <option value="4">4 stars</option>
+                    <option value="5" selected>5 stars</option>
+                  </select>
+                  <textarea id="comment-${
+                    service.id
+                  }" placeholder="Your feedback"></textarea>
+                  <button onclick="submitFeedback(${
+                    service.id
+                  })">Submit</button>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+
+        servicesContainer.innerHTML = html;
+      }
+
+      // Toggle feedback form visibility
+      function toggleFeedbackForm(serviceId) {
+        const form = document.getElementById(`feedback-form-${serviceId}`);
+        if (!form) return;
+        form.style.display = form.style.display === "none" ? "block" : "none";
+      }
+
+      // Submit feedback to backend API
+      async function submitFeedback(serviceId) {
+        const username = document
+          .getElementById(`username-${serviceId}`)
+          .value.trim();
+        const rating = parseInt(
+          document.getElementById(`rating-${serviceId}`).value
+        );
+        const comment = document
+          .getElementById(`comment-${serviceId}`)
+          .value.trim();
+
+        if (!username) {
+          alert("Please enter your name.");
+          return;
+        }
+        if (isNaN(rating) || rating < 1 || rating > 5) {
+          alert("Please select a valid rating.");
+          return;
+        }
+
+        try {
+          const response = await fetch(`${apiUrl}${serviceId}/feedback/`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, rating, comment }),
+          });
+
+          if (response.ok) {
+            alert("Feedback submitted! Thank you.");
+            toggleFeedbackForm(serviceId);
+            // Clear form fields
+            document.getElementById(`username-${serviceId}`).value = "";
+            document.getElementById(`rating-${serviceId}`).value = "5";
+            document.getElementById(`comment-${serviceId}`).value = "";
+            // Refresh data and reapply filters to show updated feedback
+            allServices = await fetchServices();
+            applyFilters();
+          } else {
+            alert("Failed to submit feedback.");
+          }
+        } catch (error) {
+          alert("Error submitting feedback.");
+          console.error(error);
+        }
+      }
+
+      // Apply filters and render
+      function applyFilters() {
+        const selectedType = filterSelect.value;
+        const searchTerm = searchInput.value.toLowerCase();
+        const showNearby = nearbyToggle.checked;
+
+        let filtered = filterServices(allServices, selectedType).filter(
+          (service) =>
+            service.name.toLowerCase().includes(searchTerm) ||
+            service.address.toLowerCase().includes(searchTerm)
+        );
+
+        if (showNearby && userLocation) {
+          filtered = filtered.filter((service) => {
+            const dist = getDistance(
+              userLocation.latitude,
+              userLocation.longitude,
+              service.latitude,
+              service.longitude
+            );
+            return dist <= 5;
+          });
+        }
+
+        renderServices(filtered);
+      }
+
+      // Fetch all services from API
+      async function fetchServices() {
+        try {
+          const response = await fetch(apiUrl);
+          const data = await response.json();
+          // Expect each service to have a feedbacks array property
+          // If your backend doesn't return feedbacks, consider adding that
+          return data;
+        } catch (error) {
+          servicesContainer.innerHTML =
+            '<p style="color:red;">Failed to load services.</p>';
+          return [];
+        }
+      }
+
+      // Initialization
+      async function main() {
+        allServices = await fetchServices();
+        renderServices(allServices);
+
+        filterSelect.addEventListener("change", applyFilters);
+        searchInput.addEventListener("input", applyFilters);
+        nearbyToggle.addEventListener("change", applyFilters);
+
+        // Get user location if permitted
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            userLocation = {
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
+            };
+            applyFilters();
+          },
+          (error) => {
+            console.warn("Could not get location:", error.message);
+          }
+        );
+      }
+
+      main();
+      async function filterByManualLocation() {
+        const locationName = document
+          .getElementById("manual-location")
+          .value.trim();
+        if (!locationName) {
+          alert("Please enter a location.");
+          return;
+        }
+
+        try {
+          const response = await fetch(
+            `http://127.0.0.1:8000/api/get-location/?location=${encodeURIComponent(
+              locationName
+            )}`
+          );
+          const data = await response.json();
+
+          if (response.ok) {
+            userLocation = {
+              latitude: data.latitude,
+              longitude: data.longitude,
+            };
+            alert(`Showing services near ${locationName}`);
+            applyFilters();
+          } else {
+            alert("Location not found in database.");
+          }
+        } catch (error) {
+          console.error("Error fetching location:", error);
+          alert("Failed to fetch location data.");
+        }
+      }
+    </script>
+  </body>
+</html>
